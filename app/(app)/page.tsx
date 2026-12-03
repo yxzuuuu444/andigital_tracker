@@ -110,7 +110,6 @@ export default function HomePage() {
       {/* Hero balance */}
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#A78BFA] via-[#8B5CF6] to-[#7C3AED] p-5 text-white shadow-xl shadow-violet-300/40">
         <div className="absolute -right-6 -top-6 h-28 w-28 rounded-full bg-white/10" aria-hidden />
-        <DuckMascot mood="relaxed" size={64} className="pointer-events-none absolute -bottom-3 -right-2 opacity-95" title="Duck floating on the hero card" />
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-violet-100">Remaining allowance</p>
