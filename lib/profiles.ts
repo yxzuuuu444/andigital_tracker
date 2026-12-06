@@ -11,8 +11,14 @@ export const PROFILE_IDS: Record<ProfileId, string> = {
 
 const ACTIVE_KEY = "andigital.activeProfile";
 
+/** Display names. Change here to rename a profile everywhere in the app. */
+export const PROFILE_NAMES: Record<ProfileId, string> = {
+  1: "Andi",
+  2: "Cent",
+};
+
 export function profileLabel(p: ProfileId) {
-  return `Profile ${p}`;
+  return PROFILE_NAMES[p];
 }
 
 export function otherProfile(p: ProfileId): ProfileId {

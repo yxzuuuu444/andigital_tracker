@@ -35,7 +35,7 @@ Other scripts: `npm run build`, `npm run start`, `npm run typecheck`.
    - *anon / public* key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    The anon key is safe to expose to the browser. **Never** put the `service_role` key in this app.
 5. **Verify isolation (optional but recommended):** open the app, log an expense, press the
-   **Profile 1 → Profile 2** button, and confirm Profile 2 starts empty. RLS enforces this in the
+   **Andi → Cent** button, and confirm Cent starts empty. RLS enforces this in the
    database, not just the UI.
 
 ## 3. Environment variables
@@ -67,7 +67,7 @@ If these are missing, the app shows a setup notice on `/login` instead of crashi
 
 ## 4a. Profiles
 
-- The app has two shared profiles, **Profile 1** and **Profile 2**. Switch with the button in the Home header or Settings.
+- The app has two shared profiles, **Andi** and **Cent**. Names are set in `lib/profiles.ts`. Switch with the button in the Home header or Settings.
 - Profiles are shared by ID, so every device that opens the site sees the same data. No login.
 - Anyone with the link can open either profile. That's by design for this app.
 - Export a CSV now and then as a backup (Settings → Data & account).
@@ -123,7 +123,7 @@ lib/
   tracker-context   data layer: loads per-user data, runs rollover, optimistic updates
   budget.ts         budget status and pending-expense preview
   month-stats.ts    monthly totals per category
-  profiles.ts       profile storage (Profile 1 / Profile 2 session tokens)
+  profiles.ts       shared profile IDs and display names
   supabase/         browser Supabase client
 supabase/migrations/0001_andigital_tracker.sql   schema, RLS, triggers, RPCs
 ```
