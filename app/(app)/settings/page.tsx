@@ -14,7 +14,7 @@ import { otherProfile, profileLabel } from "@/lib/profiles";
 import type { AllowanceEntry, AllowanceKind, Category, LimitMode } from "@/lib/types";
 
 export default function SettingsPage() {
-  const { activeProfile, switchProfile, selectedMonth, currentMonth, allowances, pushToast } = useTracker();
+  const { user, activeProfile, switchProfile, selectedMonth, currentMonth, allowances, pushToast } = useTracker();
   const base = allowances.find((a) => a.kind === "base");
   const [allowanceText, setAllowanceText] = useState("");
   const [topText, setTopText] = useState("");
@@ -46,8 +46,8 @@ export default function SettingsPage() {
   const exportCsv = async () => {
     const sb = getSupabase();
     const [{ data: exp }, { data: cats }] = await Promise.all([
-      sb.from("expenses").select("*").order("spent_on", { ascending: true }),
-      sb.from("categories").select("id,name"),
+      sb.from("expenses").select("*").eq("user_id", user!.id).order("spent_on", { ascending: true }),
+      sb.from("categories").select("id,name").eq("user_id", user!.id),
     ]);
     const names = new Map((cats ?? []).map((c: { id: string; name: string }) => [c.id, c.name]));
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;

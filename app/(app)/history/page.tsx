@@ -73,6 +73,7 @@ function ExpensesLog() {
       let q = getSupabase()
         .from("expenses")
         .select("*")
+        .eq("user_id", user.id)
         .gte("spent_on", from)
         .lt("spent_on", to)
         .order("spent_on", { ascending: false })

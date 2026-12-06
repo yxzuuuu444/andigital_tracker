@@ -10,7 +10,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { AuthChangeEvent, Session, User } from "@supabase/supabase-js";
 import { getSupabase } from "@/lib/supabase/client";
 import type {
   RecurringExpense,
@@ -24,19 +23,20 @@ import type {
 } from "@/lib/types";
 import { cents, monthKey, monthRange, todayISO } from "@/lib/format";
 import {
+  PROFILE_IDS,
   getActiveProfile,
   otherProfile,
   profileLabel,
-  readSession,
   setActiveProfile as persistActiveProfile,
-  writeSession,
   type ProfileId,
 } from "@/lib/profiles";
+
+type ProfileUser = { id: string };
 
 type Toast = { id: number; message: string; tone: "ok" | "error" | "warn" };
 
 type TrackerState = {
-  user: User | null;
+  user: ProfileUser | null;
   ready: boolean;
   currentMonth: string; // real current month, YYYY-MM
   selectedMonth: string; // month being viewed, YYYY-MM
@@ -125,7 +125,7 @@ function errMsg(e: unknown) {
 }
 
 export function TrackerProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<ProfileUser | null>(null);
   const [ready, setReady] = useState(false);
   const [activeProfile, setActiveProfileState] = useState<ProfileId>(1);
   const currentMonth = monthKey();
@@ -157,10 +157,11 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     const sb = getSupabase();
     const { from, to } = monthRange(month);
     const [allow, exp] = await Promise.all([
-      sb.from("monthly_allowances").select("*").eq("month", month).order("created_at"),
+      sb.from("monthly_allowances").select("*").eq("user_id", uid).eq("month", month).order("created_at"),
       sb
         .from("expenses")
         .select("*")
+        .eq("user_id", uid)
         .gte("spent_on", from)
         .lt("spent_on", to)
         .order("spent_on", { ascending: false })
@@ -177,10 +178,10 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     const uid = uidRef.current;
     const sb = getSupabase();
     const [cats, sav, rec, gls] = await Promise.all([
-      sb.from("categories").select("*").order("sort_order"),
-      sb.from("savings_transactions").select("*").order("created_at", { ascending: false }),
-      sb.from("recurring_expenses").select("*").order("created_at"),
-      sb.from("savings_goals").select("*").order("created_at"),
+      sb.from("categories").select("*").eq("user_id", uid).order("sort_order"),
+      sb.from("savings_transactions").select("*").eq("user_id", uid).order("created_at", { ascending: false }),
+      sb.from("recurring_expenses").select("*").eq("user_id", uid).order("created_at"),
+      sb.from("savings_goals").select("*").eq("user_id", uid).order("created_at"),
     ]);
     if (cats.error) throw cats.error;
     if (sav.error) throw sav.error;
@@ -234,31 +235,23 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     }
   }, [loadMonthData, pushToast]);
 
-  /** Loads everything for one account. Repeat calls for the same account are no-ops. */
-  const handleUser = useCallback(
-    async (u: User | null) => {
-      if (!u) {
-        uidRef.current = null;
-        clearData();
-        setUser(null);
-        setReady(true);
-        return;
-      }
-      if (uidRef.current === u.id) {
-        setUser(u);
-        return;
-      }
-      uidRef.current = u.id;
+  /** Loads everything for one profile and makes it the active one on screen. */
+  const loadProfile = useCallback(
+    async (profile: ProfileId) => {
+      const uid = PROFILE_IDS[profile];
+      uidRef.current = uid;
       clearData();
-      setPendingCount(readQueue(u.id).length);
+      setUser({ id: uid });
+      setPendingCount(readQueue(uid).length);
       try {
-        // Closes any unclosed past month exactly once, crediting unspent to savings.
         const sb = getSupabase();
-        const { data: closed, error } = await sb.rpc("run_month_rollovers", { p_current_month: currentMonth });
+        // Closes any unclosed past month exactly once, crediting unspent to savings.
+        const { data: closed, error } = await sb.rpc("run_month_rollovers", { p_user: uid, p_current_month: currentMonth });
         if (error) throw error;
         if (closed && closed > 0) pushToast(`Closed ${closed} past month${closed > 1 ? "s" : ""} into savings 🦆`);
         // Logs recurring expenses that are due this month (no-op if none).
         const { data: gen, error: genErr } = await sb.rpc("generate_recurring_expenses", {
+          p_user: uid,
           p_current_month: currentMonth,
           p_today: todayISO(),
         });
@@ -268,89 +261,31 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         pushToast(errMsg(e), "error");
       } finally {
-        // Set the user last so the month-data effect loads after the steps above.
-        setUser(u);
-        setReady(true);
+        if (uidRef.current === uid) setReady(true);
       }
       void flushQueue();
     },
     [clearData, currentMonth, flushQueue, loadStatic, pushToast],
   );
 
-  /** Signs into a profile: restores its saved session, or creates a fresh anonymous account. */
-  const establish = useCallback(
-    async (profile: ProfileId): Promise<User> => {
-      const sb = getSupabase();
-      const stored = readSession(profile);
-      if (stored) {
-        const { data, error } = await sb.auth.setSession({
-          access_token: stored.access_token,
-          refresh_token: stored.refresh_token,
-        });
-        if (!error && data.session && data.user) {
-          writeSession(profile, data.session);
-          return data.user;
-        }
-        writeSession(profile, null);
-        pushToast(`${profileLabel(profile)}'s saved sign-in expired, so it started fresh`, "warn");
-      }
-      const { data, error } = await sb.auth.signInAnonymously();
-      if (error || !data.user || !data.session) throw error ?? new Error("Could not start a profile");
-      writeSession(profile, data.session);
-      return data.user;
-    },
-    [pushToast],
-  );
-
+  // Open the profile this device last used.
   useEffect(() => {
-    const sb = getSupabase();
-    let cancelled = false;
     const initial = getActiveProfile();
     activeRef.current = initial;
     setActiveProfileState(initial);
-
-    // Keep the saved tokens current: Supabase rotates refresh tokens on every refresh.
-    const { data: sub } = sb.auth.onAuthStateChange((_event: AuthChangeEvent, session: Session | null) => {
-      if (session && uidRef.current === session.user.id) writeSession(activeRef.current, session);
-    });
-
-    (async () => {
-      try {
-        const u = await establish(initial);
-        if (!cancelled) await handleUser(u);
-      } catch (e) {
-        pushToast(errMsg(e), "error");
-        if (!cancelled) setReady(true);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      sub.subscription.unsubscribe();
-    };
+    void loadProfile(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const switchProfile = useCallback(async () => {
-    const current = activeRef.current;
-    const next = otherProfile(current);
-    // Save the latest tokens for the profile we're leaving.
-    const { data: cur } = await getSupabase().auth.getSession();
-    if (cur.session) writeSession(current, cur.session);
-
+    const next = otherProfile(activeRef.current);
     activeRef.current = next;
     setActiveProfileState(next);
     persistActiveProfile(next);
     setReady(false);
-    try {
-      const u = await establish(next);
-      await handleUser(u);
-      pushToast(`Switched to ${profileLabel(next)}`);
-    } catch (e) {
-      pushToast(errMsg(e), "error");
-      setReady(true);
-    }
-  }, [establish, handleUser, pushToast]);
+    await loadProfile(next);
+    pushToast(`Switched to ${profileLabel(next)}`);
+  }, [loadProfile, pushToast]);
 
   useEffect(() => {
     if (!user) return;
@@ -582,6 +517,7 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
 
   const withdrawSavings: TrackerState["withdrawSavings"] = async (input) => {
     const { error } = await getSupabase().rpc("withdraw_savings", {
+      p_user: uidRef.current,
       p_amount: input.amount,
       p_note: input.note,
       p_destination: input.destination,

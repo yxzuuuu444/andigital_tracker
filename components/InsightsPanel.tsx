@@ -27,6 +27,7 @@ export function InsightsPanel() {
     getSupabase()
       .from("expenses")
       .select("amount,category_id,spent_on")
+      .eq("user_id", user.id)
       .gte("spent_on", from)
       .lt("spent_on", to)
       .then(({ data }: { data: Row[] | null }) => {

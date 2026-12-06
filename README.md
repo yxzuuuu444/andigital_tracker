@@ -25,12 +25,11 @@ Other scripts: `npm run build`, `npm run start`, `npm run typecheck`.
    1. `supabase/migrations/0001_andigital_tracker.sql` (tables, RLS, rollover)
    2. `supabase/migrations/0002_remove_credit_card.sql` (payment methods)
    3. `supabase/migrations/0003_features.sql` (recurring expenses, savings goals, receipt photos)
+   4. `supabase/migrations/0004_shared_profiles.sql` (shared profiles, no login)
    Each file is safe to re-run.
    This creates the tables, RLS policies, the new-user category seeder trigger, the month-end
    rollover function (`run_month_rollovers`) and the atomic savings withdrawal (`withdraw_savings`).
-3. **Enable anonymous sign-ins (required):** Dashboard → **Authentication → Sign In / Providers**
-   → turn on **Allow anonymous sign-ins**. The app has no login screen. Each profile is an anonymous
-   account, so this setting must be on. Email sign-in is not used and can stay off.
+3. **No login setup.** Profiles are shared by ID, so there's no sign-in and no anonymous-auth setting to change.
 4. **Get your keys:** Dashboard → **Project Settings → API**:
    - *Project URL* → `NEXT_PUBLIC_SUPABASE_URL`
    - *anon / public* key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
@@ -68,13 +67,10 @@ If these are missing, the app shows a setup notice on `/login` instead of crashi
 
 ## 4a. Profiles
 
-- The app opens straight into **Profile 1**. The **Switch to Profile 2** button (Home header or
-  Settings) swaps between them. Each profile has its own allowance, categories, expenses and savings.
-- Profiles live in **this browser**. They don't sync between phone and laptop. Clearing site data or
-  uninstalling the home-screen app can lose a profile, so use Settings → **Export all expenses (CSV)**
-  for backups.
-- Anyone who can open the site can switch profiles. Profiles are only separated from each other,
-  not locked behind a password.
+- The app has two shared profiles, **Profile 1** and **Profile 2**. Switch with the button in the Home header or Settings.
+- Profiles are shared by ID, so every device that opens the site sees the same data. No login.
+- Anyone with the link can open either profile. That's by design for this app.
+- Export a CSV now and then as a backup (Settings → Data & account).
 
 ## 4b. Features
 

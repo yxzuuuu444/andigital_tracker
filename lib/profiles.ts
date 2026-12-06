@@ -1,13 +1,15 @@
-// Two fixed profiles, each backed by its own Supabase anonymous account.
-// Session tokens for both are kept in this browser's localStorage so switching is instant.
+// Two shared profiles. Each has a fixed ID in the database, so every device that
+// opens the site sees the same data. No login is involved.
 
 export type ProfileId = 1 | 2;
 
-const ACTIVE_KEY = "andigital.activeProfile";
-const SESSIONS_KEY = "andigital.profileSessions";
+/** Database IDs for each profile. Must match supabase/migrations/0004_shared_profiles.sql. */
+export const PROFILE_IDS: Record<ProfileId, string> = {
+  1: "8c4fd0a4-9e2e-43ac-a822-9f8f4272c1fe",
+  2: "dc9b0be3-66c0-41a4-9dec-c31ff312b03d",
+};
 
-type StoredTokens = { access_token: string; refresh_token: string };
-type StoredSessions = Partial<Record<`${ProfileId}`, StoredTokens>>;
+const ACTIVE_KEY = "andigital.activeProfile";
 
 export function profileLabel(p: ProfileId) {
   return `Profile ${p}`;
@@ -17,6 +19,7 @@ export function otherProfile(p: ProfileId): ProfileId {
   return p === 1 ? 2 : 1;
 }
 
+/** Which profile this device last opened. Only the choice is stored here, not any data. */
 export function getActiveProfile(): ProfileId {
   try {
     return window.localStorage.getItem(ACTIVE_KEY) === "2" ? 2 : 1;
@@ -29,30 +32,6 @@ export function setActiveProfile(p: ProfileId) {
   try {
     window.localStorage.setItem(ACTIVE_KEY, String(p));
   } catch {
-    /* storage unavailable: profile still works for this page load */
-  }
-}
-
-function readAll(): StoredSessions {
-  try {
-    return JSON.parse(window.localStorage.getItem(SESSIONS_KEY) || "{}") as StoredSessions;
-  } catch {
-    return {};
-  }
-}
-
-export function readSession(p: ProfileId): StoredTokens | null {
-  return readAll()[`${p}`] ?? null;
-}
-
-/** Save (or clear, with null) the tokens for one profile. */
-export function writeSession(p: ProfileId, tokens: StoredTokens | null) {
-  try {
-    const all = readAll();
-    if (tokens) all[`${p}`] = { access_token: tokens.access_token, refresh_token: tokens.refresh_token };
-    else delete all[`${p}`];
-    window.localStorage.setItem(SESSIONS_KEY, JSON.stringify(all));
-  } catch {
-    /* ignore: worst case the profile starts fresh next visit */
+    /* storage unavailable: the choice just won't be remembered */
   }
 }
