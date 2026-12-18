@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Settings as SettingsIcon, Users } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { AllowanceSheet } from "@/components/AllowanceSheet";
 import { DuckMascot } from "@/components/DuckMascot";
 import { useSheets } from "@/components/AppShell";
 import { useTracker } from "@/lib/tracker-context";
@@ -24,6 +26,7 @@ export default function HomePage() {
   const progressPct = Math.min(100, Math.round(stats.pctSpent * 100));
 
   const mood = expenses.length === 0 ? "empty" : "idle";
+  const [allowanceOpen, setAllowanceOpen] = useState(false);
 
   return (
     <div className="space-y-5">
@@ -101,16 +104,32 @@ export default function HomePage() {
           <DuckMascot mood="empty" size={56} />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-bold text-[#4C1D95]">What&apos;s your allowance this month?</p>
-            <p className="text-xs text-[#6B5F8A]">Enter it in Settings. You can still log expenses now.</p>
-            <Link href="/settings" className="mt-2 inline-flex min-h-[40px] items-center rounded-full bg-[#8B5CF6] px-4 text-xs font-semibold text-white">
+            <p className="text-xs text-[#6B5F8A]">You can still log expenses now.</p>
+            <button
+              type="button"
+              onClick={() => setAllowanceOpen(true)}
+              className="mt-2 inline-flex min-h-[40px] items-center rounded-full bg-[#8B5CF6] px-4 text-xs font-semibold text-white"
+            >
               Set allowance
-            </Link>
+            </button>
           </div>
         </motion.div>
       )}
 
       {/* Hero balance */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#A78BFA] via-[#8B5CF6] to-[#7C3AED] p-5 text-white shadow-xl shadow-violet-300/40">
+      <section
+        role="button"
+        tabIndex={0}
+        aria-label="Add allowance"
+        onClick={() => setAllowanceOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setAllowanceOpen(true);
+          }
+        }}
+        className="relative cursor-pointer overflow-hidden rounded-3xl bg-gradient-to-br from-[#A78BFA] via-[#8B5CF6] to-[#7C3AED] p-5 text-white shadow-xl shadow-violet-300/40 transition active:scale-[0.99]"
+      >
         <div className="absolute -right-6 -top-6 h-28 w-28 rounded-full bg-white/10" aria-hidden />
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -136,6 +155,7 @@ export default function HomePage() {
           </div>
           <p className="mt-1.5 text-[11px] text-violet-100">{progressPct}% of allowance used</p>
         </div>
+        <p className="mt-3 text-[11px] font-semibold text-violet-100">Tap to add allowance or a top-up</p>
 
         {/* Per-wallet balances */}
         <div className="mt-5 grid grid-cols-3 gap-2">
@@ -151,6 +171,8 @@ export default function HomePage() {
           ))}
         </div>
       </section>
+
+      <AllowanceSheet open={allowanceOpen} onClose={() => setAllowanceOpen(false)} />
 
       {/* Spending by category */}
       <section aria-labelledby="cat-h" className="space-y-3">
