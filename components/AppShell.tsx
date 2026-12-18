@@ -7,8 +7,6 @@ import { BottomNav } from "@/components/BottomNav";
 import { AddExpenseSheet } from "@/components/AddExpenseSheet";
 import { DuckMascot } from "@/components/DuckMascot";
 import { useTracker } from "@/lib/tracker-context";
-import { PinLock } from "@/components/PinLock";
-import { hasPin, isUnlocked } from "@/lib/pin";
 import type { Expense } from "@/lib/types";
 
 type SheetsState = {
@@ -25,16 +23,7 @@ export function useSheets() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { toasts, ready, user, activeProfile } = useTracker();
-  const [lockTick, setLockTick] = useState(0);
-  // Settings fires "andigital-lock" after locking, so the keypad reappears immediately.
-  useEffect(() => {
-    const bump = () => setLockTick((t) => t + 1);
-    window.addEventListener("andigital-lock", bump);
-    return () => window.removeEventListener("andigital-lock", bump);
-  }, []);
-  void lockTick;
-  const locked = typeof window !== "undefined" && !!user && hasPin(activeProfile) && !isUnlocked(activeProfile);
+  const { toasts, ready, user } = useTracker();
   const pathname = usePathname();
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
@@ -67,8 +56,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
 
         {user && <BottomNav pathname={pathname} onAdd={() => openExpense(null)} />}
-
-        {locked && <PinLock profile={activeProfile} onUnlock={() => setLockTick((t) => t + 1)} />}
 
         {/* Toasts */}
         <div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[60] mx-auto flex max-w-md flex-col items-center gap-2 px-4">

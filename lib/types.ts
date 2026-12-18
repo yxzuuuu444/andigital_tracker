@@ -4,7 +4,6 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 /** A wallet is a payment method: each one has its own allowance. */
 export type Wallet = PaymentMethod;
 
-export type LimitMode = "soft_warn" | "hard_block";
 
 export type Category = {
   id: string;
@@ -12,8 +11,6 @@ export type Category = {
   name: string;
   icon: string;
   color: string;
-  monthly_limit: number | null;
-  limit_mode: LimitMode;
   sort_order: number;
 };
 

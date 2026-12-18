@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { AlertTriangle, ChevronLeft, ChevronRight, Lock, Settings as SettingsIcon, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, Settings as SettingsIcon, Users } from "lucide-react";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { DuckMascot } from "@/components/DuckMascot";
 import { useSheets } from "@/components/AppShell";
 import { useTracker } from "@/lib/tracker-context";
@@ -22,7 +23,7 @@ export default function HomePage() {
     stats.pctSpent > 1 ? "bg-[#F43F5E]" : stats.pctSpent >= 0.8 ? "bg-[#F59E0B]" : "bg-[#10B981]";
   const progressPct = Math.min(100, Math.round(stats.pctSpent * 100));
 
-  const mood = expenses.length === 0 ? "empty" : stats.worstOver ? "panic" : "idle";
+  const mood = expenses.length === 0 ? "empty" : "idle";
 
   return (
     <div className="space-y-5">
@@ -47,6 +48,7 @@ export default function HomePage() {
             <Users size={16} />
             {profileLabel(activeProfile)}
           </button>
+          <ThemeToggle />
           <Link
             href="/settings"
             aria-label="Settings"
@@ -150,73 +152,27 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Over-budget banner (soft or hard) */}
-      {stats.worstOver && (
-        <motion.div
-          role="alert"
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-rose-700"
-        >
-          <DuckMascot mood="panic" size={44} />
-          <div className="min-w-0">
-            <p className="flex items-center gap-1 text-sm font-bold">
-              <AlertTriangle size={14} /> Over budget
-            </p>
-            <p className="text-sm">Exceeds {stats.worstOver.name} budget by {peso(stats.worstOver.overBy)}</p>
-          </div>
-        </motion.div>
-      )}
-
-      {/* Category budgets */}
+      {/* Spending by category */}
       <section aria-labelledby="cat-h" className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 id="cat-h" className="text-sm font-bold text-[#2E1065]">Category budgets</h2>
+          <h2 id="cat-h" className="text-sm font-bold text-[#2E1065]">By category</h2>
           <Link href="/settings#categories" className="text-xs font-semibold text-[#8B5CF6]">Manage</Link>
         </div>
         {categories.length === 0 ? (
           <p className="rounded-2xl glass p-4 text-sm text-[#6B5F8A]">Loading categories…</p>
         ) : (
-          <div className="grid gap-3">
-            {stats.byCategory.map(({ category, spent, limit, remaining, pct, state }) => {
+          <div className="grid grid-cols-2 gap-3">
+            {stats.byCategory.map(({ category, spent }) => {
               const Icon = categoryIcon(category.icon);
-              const barC = state === "over" ? "bg-[#F43F5E]" : state === "warn" ? "bg-[#F59E0B]" : "bg-[#10B981]";
               return (
-                <div key={category.id} className="rounded-2xl border border-[#EDE9FE] glass p-4 shadow-sm">
-                  <div className="flex items-center gap-3">
-                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#F5F3FF] text-[#7C3AED]">
-                      <Icon size={18} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <p className="truncate text-sm font-semibold text-[#2E1065]">{category.name}</p>
-                        {category.limit_mode === "hard_block" && category.monthly_limit != null && (
-                          <span className="inline-flex items-center gap-0.5 rounded-full bg-[#2E1065] px-1.5 py-0.5 text-[10px] font-semibold text-white" title="Hard block">
-                            <Lock size={10} /> Hard
-                          </span>
-                        )}
-                      </div>
-                      <p className="tabular text-xs text-[#6B5F8A]">
-                        {peso(spent)}
-                        {limit != null ? ` / ${peso(limit)}` : " · no cap"}
-                      </p>
-                    </div>
-                    {remaining != null && (
-                      <p className={`tabular shrink-0 text-right text-xs font-bold ${remaining < 0 ? "text-rose-600" : "text-[#7C3AED]"}`}>
-                        {remaining < 0 ? `${peso(-remaining)} over` : `${peso(remaining)} left`}
-                      </p>
-                    )}
+                <div key={category.id} className="flex items-center gap-3 rounded-2xl border border-[#EDE9FE] glass p-3 shadow-sm">
+                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#F5F3FF] text-[#7C3AED]">
+                    <Icon size={16} />
                   </div>
-                  {limit != null && (
-                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#F5F3FF]">
-                      <motion.div
-                        className={`h-full rounded-full ${barC}`}
-                        initial={{ width: 0 }}
-                        animate={{ width: `${Math.min(100, Math.round(pct * 100))}%` }}
-                        transition={{ duration: 0.5, ease: "easeOut" }}
-                      />
-                    </div>
-                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-[#2E1065]">{category.name}</p>
+                    <p className="tabular text-sm font-bold text-[#2E1065]">{peso(spent)}</p>
+                  </div>
                 </div>
               );
             })}
@@ -279,7 +235,6 @@ function ExpenseRow({
             <span className="truncate">{categoryName}</span>
             <span className="rounded-full bg-[#EDE9FE] px-1.5 py-px font-medium text-[#5B21B6]">{expense.payment_method}</span>
             <span>· {prettyDate(expense.spent_on)}</span>
-            {expense.over_budget_override && <span className="font-semibold text-rose-600">· override</span>}
           </p>
         </div>
         <p className="tabular shrink-0 text-sm font-bold text-[#2E1065]">{peso(Number(expense.amount))}</p>

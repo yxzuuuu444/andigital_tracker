@@ -2,15 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, Camera, Trash2, X } from "lucide-react";
+import { Camera, Trash2, X } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
-import { DuckMascot } from "@/components/DuckMascot";
 import { useTracker } from "@/lib/tracker-context";
 import { useSheets } from "@/components/AppShell";
 import { categoryIcon } from "@/lib/icons";
-import { previewExpense, spentByCategory } from "@/lib/budget";
 import { getSupabase } from "@/lib/supabase/client";
-import { notify } from "@/lib/notify";
 import { PAYMENT_METHODS, type Expense, type PaymentMethod } from "@/lib/types";
 import { cents, peso, todayISO } from "@/lib/format";
 
@@ -57,7 +54,6 @@ export function AddExpenseSheet({ open, editing, onClose }: Props) {
   const [payment, setPayment] = useState<PaymentMethod>("Cash");
   const [note, setNote] = useState("");
   const [date, setDate] = useState(todayISO());
-  const [override, setOverride] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [receipt, setReceipt] = useState<File | null>(null);
@@ -67,7 +63,6 @@ export function AddExpenseSheet({ open, editing, onClose }: Props) {
   useEffect(() => {
     if (!open) return;
     setConfirmDelete(false);
-    setOverride(false);
     setSaving(false);
     setReceipt(null);
     if (editing) {
@@ -104,24 +99,8 @@ export function AddExpenseSheet({ open, editing, onClose }: Props) {
 
   const amount = parseAmount(amountText);
   const category = categories.find((c) => c.id === categoryId);
-  const dateMonth = date.slice(0, 7);
 
-  // Spend per category for the month of the chosen date (only available for the viewed month).
-  const spentMap = useMemo(() => spentByCategory(expenses), [expenses]);
-  const spentBefore = useMemo(() => {
-    if (!category || dateMonth !== selectedMonth) return 0;
-    let spent = spentMap.get(category.id) ?? 0;
-    // When editing, don't count the expense against itself.
-    if (editing && editing.category_id === category.id && editing.spent_on.slice(0, 7) === selectedMonth) {
-      spent = cents(spent - Number(editing.amount));
-    }
-    return spent;
-  }, [category, dateMonth, selectedMonth, spentMap, editing]);
-
-  const preview = previewExpense(category, spentBefore, amount);
-  const showPreview = dateMonth === selectedMonth && !!category && amount > 0;
-  const needsOverride = !!preview && preview.blocked;
-  const canSave = amount > 0 && !!categoryId && date && (!needsOverride || override) && !saving;
+  const canSave = amount > 0 && !!categoryId && !!date && !saving;
 
   // Quick repeat: the most recent distinct expenses this month.
   const recent = useMemo(() => {
@@ -143,13 +122,6 @@ export function AddExpenseSheet({ open, editing, onClose }: Props) {
     setAmountText(String(e.amount));
     setPayment(e.payment_method);
     setNote(e.note);
-    setOverride(false);
-  };
-
-  const remainingLabel = (cat: (typeof categories)[number]) => {
-    if (cat.monthly_limit == null) return "No cap";
-    const left = cents(cat.monthly_limit - (spentMap.get(cat.id) ?? 0) + (editing?.category_id === cat.id ? Number(editing.amount) : 0));
-    return left >= 0 ? `${peso(left)} left` : `${peso(-left)} over`;
   };
 
   const submit = async () => {
@@ -161,7 +133,7 @@ export function AddExpenseSheet({ open, editing, onClose }: Props) {
       payment_method: payment,
       note: note.trim(),
       spent_on: date,
-      over_budget_override: needsOverride && override,
+      over_budget_override: false,
     };
 
     let savedId: string | false;
@@ -190,14 +162,6 @@ export function AddExpenseSheet({ open, editing, onClose }: Props) {
     if (savedId) {
       if (!editing) {
         notifyLogged();
-        if (preview && preview.state !== "ok") {
-          notify(
-            preview.state === "over" ? "Over budget" : "Budget warning",
-            preview.state === "over"
-              ? `${category.name} is over by ${peso(preview.overBy)}`
-              : `${category.name} is at ${Math.round((preview.projected / (category.monthly_limit || 1)) * 100)}% of its limit`,
-          );
-        }
       }
       onClose();
     }
@@ -300,10 +264,7 @@ export function AddExpenseSheet({ open, editing, onClose }: Props) {
                 <button
                   key={cat.id}
                   type="button"
-                  onClick={() => {
-                    setCategoryId(cat.id);
-                    setOverride(false);
-                  }}
+                  onClick={() => setCategoryId(cat.id)}
                   aria-pressed={active}
                   className={`flex min-h-[52px] items-center gap-2 rounded-2xl border px-3 py-2 text-left transition ${
                     active
@@ -314,67 +275,12 @@ export function AddExpenseSheet({ open, editing, onClose }: Props) {
                   <Icon size={18} className="shrink-0" />
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold">{cat.name}</span>
-                    <span className={`block truncate text-[11px] ${active ? "text-violet-100" : "text-[#6B5F8A]"}`}>
-                      {remainingLabel(cat)}
-                    </span>
                   </span>
                 </button>
               );
             })}
           </div>
         </div>
-
-        {/* Live budget preview */}
-        <AnimatePresence initial={false}>
-          {showPreview && preview && preview.category.monthly_limit != null && (
-            <motion.div
-              key={preview.state + (preview.overBy > 0 ? "x" : "")}
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              className={`overflow-hidden rounded-2xl border p-3 text-sm ${
-                preview.state === "over"
-                  ? "border-rose-200 bg-rose-50/70 text-rose-700"
-                  : preview.state === "warn"
-                    ? "border-amber-200 bg-amber-50/70 text-amber-700"
-                    : "border-emerald-200 bg-emerald-50/70 text-emerald-700"
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <DuckMascot mood={preview.state === "ok" ? "idle" : "panic"} size={40} />
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">
-                    {preview.state === "over"
-                      ? `Exceeds ${preview.category.name} budget by ${peso(preview.overBy)}`
-                      : preview.state === "warn"
-                        ? `Heads up: ${Math.round((preview.projected / (preview.category.monthly_limit || 1)) * 100)}% of ${preview.category.name} budget`
-                        : `${peso(preview.remainingAfter ?? 0)} left in ${preview.category.name}`}
-                  </p>
-                  <p className="text-xs opacity-80">
-                    {peso(preview.projected)} of {peso(preview.category.monthly_limit)} after this expense
-                  </p>
-                </div>
-              </div>
-
-              {needsOverride && (
-                <div className="mt-3 rounded-xl glass-strong p-3 text-rose-700">
-                  <p className="flex items-center gap-1.5 text-sm font-bold">
-                    <AlertTriangle size={16} /> Hard block: lower the amount or confirm override
-                  </p>
-                  <label className="mt-2 flex min-h-[44px] cursor-pointer items-center gap-3 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={override}
-                      onChange={(e) => setOverride(e.target.checked)}
-                      className="h-5 w-5 accent-rose-500"
-                    />
-                    Yes, log it anyway (over by {peso(preview.overBy)})
-                  </label>
-                </div>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
 
         {/* 3. Payment method */}
         <div>

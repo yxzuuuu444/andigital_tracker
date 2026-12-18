@@ -1,16 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, BellOff, Moon, ShieldCheck, Sun, Trash2, Upload } from "lucide-react";
+import { Moon, Sun, Trash2, Upload } from "lucide-react";
 import { Fold } from "@/components/Fold";
 import { useTracker } from "@/lib/tracker-context";
 import { getSupabase } from "@/lib/supabase/client";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/types";
 import { cents } from "@/lib/format";
 import { parseCsv } from "@/lib/csv";
-import { setPin, clearPin, hasPin, lock, checkPin } from "@/lib/pin";
-import { notificationsSupported, notificationsGranted, requestNotifications } from "@/lib/notify";
-import { profileLabel } from "@/lib/profiles";
 
 /** Older exports and imports used these labels; map them to the current wallets. */
 const LEGACY_PAYMENT: Record<string, PaymentMethod> = {
@@ -23,109 +20,6 @@ const label = "text-xs font-semibold uppercase tracking-wide text-[#6B5F8A]";
 const input = "h-11 w-full rounded-xl border border-white/60 bg-white/50 px-3 text-sm outline-none focus:border-[#8B5CF6]";
 
 
-// ----------------------------------------------------------- PIN
-export function PinSection() {
-  const { activeProfile, pushToast } = useTracker();
-  const [enabled, setEnabled] = useState(false);
-  const [newPin, setNewPin] = useState("");
-  const [current, setCurrent] = useState("");
-
-  useEffect(() => setEnabled(hasPin(activeProfile)), [activeProfile]);
-
-  const enable = async () => {
-    if (!/^\d{4}$/.test(newPin)) return pushToast("PIN must be 4 digits", "error");
-    await setPin(activeProfile, newPin);
-    setNewPin("");
-    setEnabled(true);
-    pushToast(`${profileLabel(activeProfile)} is PIN protected`);
-  };
-
-  const disable = async () => {
-    if (!(await checkPin(activeProfile, current))) return pushToast("Wrong PIN", "error");
-    clearPin(activeProfile);
-    setCurrent("");
-    setEnabled(false);
-    pushToast("PIN removed");
-  };
-
-  const lockNow = () => {
-    lock(activeProfile);
-    window.dispatchEvent(new Event("andigital-lock"));
-  };
-
-  return (
-    <Fold title={<span className="flex items-center gap-2"><ShieldCheck size={16} /> PIN lock · {profileLabel(activeProfile)}</span>}>
-      <p className="text-xs text-[#6B5F8A]">Keeps this profile hidden on a shared device. It is not real security: anyone with the link can still reach the data.</p>
-      {enabled ? (
-        <div className="space-y-2">
-          <div className="flex gap-2">
-            <input type="password" inputMode="numeric" maxLength={4} value={current} onChange={(e) => setCurrent(e.target.value.replace(/\D/g, ""))} placeholder="Current PIN" aria-label="Current PIN" className={input} />
-            <button type="button" onClick={disable} className="min-h-[44px] shrink-0 rounded-xl bg-rose-500 px-4 text-sm font-semibold text-white">Remove</button>
-          </div>
-          <button type="button" onClick={lockNow} className="min-h-[44px] w-full rounded-xl bg-[#2E1065] text-sm font-semibold text-white active:scale-[0.98]">Lock now</button>
-        </div>
-      ) : (
-        <div className="flex gap-2">
-          <input type="password" inputMode="numeric" maxLength={4} value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ""))} placeholder="4-digit PIN" aria-label="New PIN" className={input} />
-          <button type="button" onClick={enable} className="min-h-[44px] shrink-0 rounded-xl bg-[#8B5CF6] px-4 text-sm font-semibold text-white">Set PIN</button>
-        </div>
-      )}
-    </Fold>
-  );
-}
-
-// ----------------------------------------------------------- notifications
-export function NotificationsSection() {
-  const [supported] = useState(() => notificationsSupported());
-  const [granted, setGranted] = useState(false);
-  useEffect(() => setGranted(notificationsGranted()), []);
-
-  const enable = async () => {
-    const result = await requestNotifications();
-    setGranted(result === "granted");
-  };
-
-  return (
-    <Fold title={<span className="flex items-center gap-2">{granted ? <Bell size={16} /> : <BellOff size={16} />} Budget alerts</span>}>
-      {!supported ? (
-        <p className="text-xs text-[#6B5F8A]">This browser doesn&apos;t support notifications.</p>
-      ) : granted ? (
-        <p className="text-xs text-emerald-700">On. You&apos;ll get an alert when a category reaches its warning line while the app is open.</p>
-      ) : (
-        <>
-          <p className="text-xs text-[#6B5F8A]">Get an alert when a category reaches 80% or goes over. Alerts show while the app is open.</p>
-          <button type="button" onClick={enable} className="min-h-[44px] w-full rounded-xl bg-[#8B5CF6] text-sm font-semibold text-white active:scale-[0.98]">Turn on alerts</button>
-        </>
-      )}
-    </Fold>
-  );
-}
-
-// ----------------------------------------------------------- theme
-export function ThemeSection() {
-  const [dark, setDark] = useState(false);
-  useEffect(() => setDark(document.documentElement.dataset.theme === "dark"), []);
-
-  const toggle = () => {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.dataset.theme = next ? "dark" : "light";
-    try {
-      window.localStorage.setItem("andigital.theme", next ? "dark" : "light");
-    } catch {
-      /* ignore */
-    }
-  };
-
-  return (
-    <Fold title={<span className="flex items-center gap-2">{dark ? <Moon size={16} /> : <Sun size={16} />} Appearance</span>}>
-      <button type="button" onClick={toggle} className="flex min-h-[44px] w-full items-center justify-between rounded-xl glass px-4 text-sm font-semibold text-[#2E1065]">
-        {dark ? "Dark mode" : "Light mode"}
-        <span className="text-xs text-[#6B5F8A]">Tap to switch</span>
-      </button>
-    </Fold>
-  );
-}
 
 // ----------------------------------------------------------- CSV import
 export function ImportSection() {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { History, Home, Plus, Settings } from "lucide-react";
+import { BarChart3, History, Home, Plus, Settings } from "lucide-react";
 import { motion } from "framer-motion";
 
 type Props = { pathname: string; onAdd: () => void };
@@ -12,6 +12,7 @@ const tabs = [
 ] as const;
 
 const tabsRight = [
+  { href: "/insights", label: "Insights", Icon: BarChart3 },
   { href: "/settings", label: "Settings", Icon: Settings },
 ] as const;
 

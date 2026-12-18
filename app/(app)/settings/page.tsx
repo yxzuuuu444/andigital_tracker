@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Bell, Download, Lock, Plus, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Plus, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { PickerField } from "@/components/PickerField";
 import { Fold } from "@/components/Fold";
-import { ImportSection, NotificationsSection, PinSection, ThemeSection } from "@/components/SettingsExtras";
+import { ImportSection } from "@/components/SettingsExtras";
 import { DuckMascot } from "@/components/DuckMascot";
 import { useTracker } from "@/lib/tracker-context";
 import { getSupabase } from "@/lib/supabase/client";
 import { CATEGORY_ICON_KEYS, categoryIcon } from "@/lib/icons";
 import { cents, monthLabel, peso } from "@/lib/format";
 import { otherProfile, profileLabel } from "@/lib/profiles";
-import { PAYMENT_METHODS, type AllowanceEntry, type AllowanceKind, type Category, type LimitMode, type Wallet } from "@/lib/types";
+import { PAYMENT_METHODS, type AllowanceEntry, type AllowanceKind, type Category, type Wallet } from "@/lib/types";
 
 export default function SettingsPage() {
   const { user, activeProfile, switchProfile, selectedMonth, currentMonth, allowances, pushToast, setBaseAllowances, addAllowanceEntry } = useTracker();
@@ -174,9 +174,6 @@ export default function SettingsPage() {
       {/* Categories */}
       <CategoriesSection />
 
-      <ThemeSection />
-      <PinSection />
-      <NotificationsSection />
 
       {/* Data & account */}
       <Fold title={<span className="flex items-center gap-2">Data & account</span>}>
@@ -216,11 +213,7 @@ function CategoriesSection() {
   };
 
   return (
-    <Fold title={<span className="flex items-center gap-2"><DuckMascot mood="idle" size={28} />Categories & limits</span>}>
-      <p className="text-xs text-[#6B5F8A]">
-        <strong>Warn only</strong> shows an amber/rose banner and still saves. <strong>Hard block</strong> stops saving over the limit unless you confirm an override.
-      </p>
-
+    <Fold title={<span className="flex items-center gap-2"><DuckMascot mood="idle" size={28} />Categories</span>}>
       <ul className="space-y-3">
         {categories.map((cat, idx) => (
           <CategoryRow
@@ -241,7 +234,7 @@ function CategoriesSection() {
         onSubmit={async (e) => {
           e.preventDefault();
           if (!newName.trim()) return;
-          const ok = await saveCategory({ name: newName, limit_mode: "soft_warn", monthly_limit: null });
+          const ok = await saveCategory({ name: newName });
           if (ok) setNewName("");
         }}
       >
@@ -279,26 +272,18 @@ function CategoryRow({
   fallbackCategories: Category[];
 }) {
   const [name, setName] = useState(category.name);
-  const [limit, setLimit] = useState(category.monthly_limit != null ? String(category.monthly_limit) : "");
-  const [mode, setMode] = useState<LimitMode>(category.limit_mode);
   const [icon, setIcon] = useState(category.icon);
   const [confirmDel, setConfirmDel] = useState(false);
   const [reassignTo, setReassignTo] = useState(fallbackCategories[0]?.id ?? "");
   const Icon = categoryIcon(icon);
 
-  const dirty =
-    name !== category.name ||
-    (limit === "" ? null : cents(Number(limit))) !== category.monthly_limit ||
-    mode !== category.limit_mode ||
-    icon !== category.icon;
+  const dirty = name !== category.name || icon !== category.icon;
 
   const save = () =>
     onSave({
       id: category.id,
       name,
       icon,
-      monthly_limit: limit === "" ? null : cents(Number(limit)),
-      limit_mode: mode,
       color: category.color,
     });
 
@@ -323,32 +308,8 @@ function CategoryRow({
         </button>
       </div>
 
-      <div className="mt-2 grid grid-cols-5 gap-2">
-        <label className="col-span-2">
-          <span className="sr-only">Monthly limit</span>
-          <div className="flex h-11 items-center rounded-xl border border-[#EDE9FE] glass px-2 focus-within:border-[#8B5CF6]">
-            <span className="text-sm text-[#8B5CF6]">₱</span>
-            <input
-              inputMode="decimal"
-              value={limit}
-              placeholder="No cap"
-              onChange={(e) => setLimit(e.target.value.replace(/[^0-9.]/g, ""))}
-              className="tabular w-full bg-transparent px-1 text-sm font-semibold outline-none"
-            />
-          </div>
-        </label>
-        <div className="col-span-2">
-          <PickerField
-            title="Limit mode"
-            value={mode}
-            onChange={(v) => setMode(v)}
-            options={[
-              { value: "soft_warn", label: "Warn only", description: "Warns, still saves", Icon: Bell },
-              { value: "hard_block", label: "Hard block", description: "Needs an override", Icon: Lock },
-            ]}
-          />
-        </div>
-        <div className="col-span-5">
+      <div className="mt-2">
+        <div>
           <PickerField
             title="Choose icon"
             variant="grid"

@@ -367,8 +367,6 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
       name: input.name.trim(),
       icon: input.icon ?? "circle",
       color: input.color ?? "#8B5CF6",
-      monthly_limit: input.monthly_limit ?? null,
-      limit_mode: input.limit_mode ?? "soft_warn",
     };
     if (input.id) {
       const prev = categories;
