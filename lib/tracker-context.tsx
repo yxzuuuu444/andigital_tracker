@@ -11,17 +11,16 @@ import {
   type ReactNode,
 } from "react";
 import { getSupabase } from "@/lib/supabase/client";
-import type {
-  RecurringExpense,
-  SavingsGoal,
-  AllowanceEntry,
-  AllowanceKind,
-  Category,
-  Expense,
-  PaymentMethod,
-  SavingsTx,
+import {
+  PAYMENT_METHODS,
+  type AllowanceEntry,
+  type AllowanceKind,
+  type Category,
+  type Expense,
+  type PaymentMethod,
+  type Wallet,
 } from "@/lib/types";
-import { cents, monthKey, monthRange, todayISO } from "@/lib/format";
+import { monthKey, monthRange } from "@/lib/format";
 import {
   PROFILE_IDS,
   getActiveProfile,
@@ -44,8 +43,6 @@ type TrackerState = {
   categories: Category[];
   allowances: AllowanceEntry[]; // entries for selectedMonth
   expenses: Expense[]; // expenses for selectedMonth
-  savings: SavingsTx[]; // full savings ledger
-  savingsBalance: number;
   refreshAll: () => Promise<void>;
   toasts: Toast[];
   pushToast: (message: string, tone?: Toast["tone"]) => void;
@@ -58,30 +55,15 @@ type TrackerState = {
     spent_on: string;
     over_budget_override: boolean;
   }) => Promise<string | false>; // returns the new expense id (or a temp id when saved offline)
-  recurring: RecurringExpense[];
-  goals: SavingsGoal[];
   pendingCount: number;
-  addRecurring: (input: Omit<RecurringExpense, "id" | "user_id" | "active" | "last_generated_month">) => Promise<boolean>;
-  toggleRecurring: (id: string, active: boolean) => Promise<boolean>;
-  deleteRecurring: (id: string) => Promise<boolean>;
-  addGoal: (name: string, target: number) => Promise<boolean>;
-  deleteGoal: (id: string) => Promise<boolean>;
   updateExpense: (id: string, patch: Partial<Expense>) => Promise<boolean>;
   deleteExpense: (id: string) => Promise<boolean>;
-  setBaseAllowance: (amount: number) => Promise<boolean>;
-  addAllowanceEntry: (amount: number, kind: Exclude<AllowanceKind, "base">, note: string) => Promise<boolean>;
+  /** Sets the starting allowance for every wallet this month (missing wallets are left as they are). */
+  setBaseAllowances: (amounts: Record<Wallet, number>) => Promise<boolean>;
+  addAllowanceEntry: (wallet: Wallet, amount: number, kind: Exclude<AllowanceKind, "base">, note: string) => Promise<boolean>;
   saveCategory: (input: Partial<Category> & { name: string }) => Promise<boolean>;
   deleteCategory: (id: string, reassignTo: string) => Promise<boolean>;
   reorderCategories: (orderedIds: string[]) => Promise<boolean>;
-  addSavingsDeposit: (amount: number, note: string) => Promise<boolean>;
-  withdrawSavings: (input: {
-    amount: number;
-    note: string;
-    destination: "expense" | "allowance";
-    category_id?: string;
-    payment_method?: PaymentMethod;
-  }) => Promise<boolean>;
-  deleteSavingsTx: (id: string) => Promise<boolean>;
   activeProfile: ProfileId;
   switchProfile: () => Promise<void>;
 };
@@ -133,9 +115,6 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [allowances, setAllowances] = useState<AllowanceEntry[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [savings, setSavings] = useState<SavingsTx[]>([]);
-  const [recurring, setRecurring] = useState<RecurringExpense[]>([]);
-  const [goals, setGoals] = useState<SavingsGoal[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
@@ -177,21 +156,10 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
   const loadStatic = useCallback(async () => {
     const uid = uidRef.current;
     const sb = getSupabase();
-    const [cats, sav, rec, gls] = await Promise.all([
-      sb.from("categories").select("*").eq("user_id", uid).order("sort_order"),
-      sb.from("savings_transactions").select("*").eq("user_id", uid).order("created_at", { ascending: false }),
-      sb.from("recurring_expenses").select("*").eq("user_id", uid).order("created_at"),
-      sb.from("savings_goals").select("*").eq("user_id", uid).order("created_at"),
-    ]);
+    const cats = await sb.from("categories").select("*").eq("user_id", uid).order("sort_order");
     if (cats.error) throw cats.error;
-    if (sav.error) throw sav.error;
-    if (rec.error) throw rec.error;
-    if (gls.error) throw gls.error;
     if (uidRef.current !== uid) return;
     setCategories((cats.data ?? []) as Category[]);
-    setSavings((sav.data ?? []) as SavingsTx[]);
-    setRecurring((rec.data ?? []) as RecurringExpense[]);
-    setGoals((gls.data ?? []) as SavingsGoal[]);
   }, []);
 
   const refreshAll = useCallback(async () => {
@@ -207,7 +175,6 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     setCategories([]);
     setAllowances([]);
     setExpenses([]);
-    setSavings([]);
   }, []);
 
   // ---- Offline queue: expenses logged without signal, synced when back online.
@@ -244,19 +211,6 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
       setUser({ id: uid });
       setPendingCount(readQueue(uid).length);
       try {
-        const sb = getSupabase();
-        // Closes any unclosed past month exactly once, crediting unspent to savings.
-        const { data: closed, error } = await sb.rpc("run_month_rollovers", { p_user: uid, p_current_month: currentMonth });
-        if (error) throw error;
-        if (closed && closed > 0) pushToast(`Closed ${closed} past month${closed > 1 ? "s" : ""} into savings 🦆`);
-        // Logs recurring expenses that are due this month (no-op if none).
-        const { data: gen, error: genErr } = await sb.rpc("generate_recurring_expenses", {
-          p_user: uid,
-          p_current_month: currentMonth,
-          p_today: todayISO(),
-        });
-        if (genErr) throw genErr;
-        if (gen && gen > 0) pushToast(`Logged ${gen} recurring expense${gen > 1 ? "s" : ""} 🦆`);
         await loadStatic();
       } catch (e) {
         pushToast(errMsg(e), "error");
@@ -265,7 +219,7 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
       }
       void flushQueue();
     },
-    [clearData, currentMonth, flushQueue, loadStatic, pushToast],
+    [clearData, flushQueue, loadStatic, pushToast],
   );
 
   // Open the profile this device last used.
@@ -291,15 +245,6 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     if (!user) return;
     loadMonthData(selectedMonth).catch((e) => pushToast(errMsg(e), "error"));
   }, [user, selectedMonth, loadMonthData, pushToast]);
-
-  // ---- Derived --------------------------------------------------------------
-  const savingsBalance = useMemo(
-    () =>
-      cents(
-        savings.reduce((sum, s) => sum + (s.kind === "withdrawal" ? -s.amount : s.amount), 0),
-      ),
-    [savings],
-  );
 
   // ---- Mutations -----------------------------------------------------------
   const addExpense: TrackerState["addExpense"] = async (input) => {
@@ -374,40 +319,36 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  const setBaseAllowance: TrackerState["setBaseAllowance"] = async (amount) => {
+  const setBaseAllowances: TrackerState["setBaseAllowances"] = async (amounts) => {
     if (!user) return false;
     const sb = getSupabase();
-    const existing = allowances.find((a) => a.kind === "base");
-    if (existing) {
-      const prev = allowances;
-      setAllowances((list) => list.map((a) => (a.id === existing.id ? { ...a, amount } : a)));
-      const { error } = await sb.from("monthly_allowances").update({ amount }).eq("id", existing.id);
-      if (error) {
-        setAllowances(prev);
-        pushToast(errMsg(error), "error");
-        return false;
-      }
-    } else {
-      const { data, error } = await sb
+    const writes = PAYMENT_METHODS.map((wallet) => {
+      const amount = amounts[wallet];
+      const existing = allowances.find((a) => a.kind === "base" && a.wallet === wallet);
+      if (existing) return sb.from("monthly_allowances").update({ amount }).eq("id", existing.id);
+      if (amount === 0) return null;
+      return sb
         .from("monthly_allowances")
-        .insert({ user_id: user.id, month: selectedMonth, amount, kind: "base" })
-        .select()
-        .single();
-      if (error) {
-        pushToast(errMsg(error), "error");
-        return false;
-      }
-      setAllowances((list) => [...list, data as AllowanceEntry]);
+        .insert({ user_id: user.id, month: selectedMonth, wallet, amount, kind: "base" });
+    }).filter((w): w is NonNullable<typeof w> => w !== null);
+
+    const results = await Promise.all(writes);
+    // Reload the month so the screen shows exactly what was saved.
+    await loadMonthData(selectedMonth).catch(() => {});
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      pushToast(errMsg(failed.error), "error");
+      return false;
     }
     pushToast("Allowance saved 🦆");
     return true;
   };
 
-  const addAllowanceEntry: TrackerState["addAllowanceEntry"] = async (amount, kind, note) => {
+  const addAllowanceEntry: TrackerState["addAllowanceEntry"] = async (wallet, amount, kind, note) => {
     if (!user) return false;
     const { data, error } = await getSupabase()
       .from("monthly_allowances")
-      .insert({ user_id: user.id, month: selectedMonth, amount, kind, note: note || null })
+      .insert({ user_id: user.id, month: selectedMonth, wallet, amount, kind, note: note || null })
       .select()
       .single();
     if (error) {
@@ -415,7 +356,7 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
       return false;
     }
     setAllowances((list) => [...list, data as AllowanceEntry]);
-    pushToast("Added to this month's allowance");
+    pushToast(`Added to ${wallet}`);
     return true;
   };
 
@@ -459,12 +400,10 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     const sb = getSupabase();
     // Move existing expenses first (category_id is RESTRICT on delete).
     const { error: moveErr } = await sb.from("expenses").update({ category_id: reassignTo }).eq("category_id", id);
-    const { error: moveRecErr } = await sb.from("recurring_expenses").update({ category_id: reassignTo }).eq("category_id", id);
-    if (moveErr || moveRecErr) {
-      pushToast(errMsg(moveErr ?? moveRecErr), "error");
+    if (moveErr) {
+      pushToast(errMsg(moveErr), "error");
       return false;
     }
-    setRecurring((list) => list.map((r) => (r.category_id === id ? { ...r, category_id: reassignTo } : r)));
     const { error } = await sb.from("categories").delete().eq("id", id);
     if (error) {
       pushToast(errMsg(error), "error");
@@ -499,123 +438,6 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  const addSavingsDeposit: TrackerState["addSavingsDeposit"] = async (amount, note) => {
-    if (!user) return false;
-    const { data, error } = await getSupabase()
-      .from("savings_transactions")
-      .insert({ user_id: user.id, kind: "deposit", amount, note: note || "Manual deposit" })
-      .select()
-      .single();
-    if (error) {
-      pushToast(errMsg(error), "error");
-      return false;
-    }
-    setSavings((list) => [data as SavingsTx, ...list]);
-    pushToast("Saved to your pond 🦆");
-    return true;
-  };
-
-  const withdrawSavings: TrackerState["withdrawSavings"] = async (input) => {
-    const { error } = await getSupabase().rpc("withdraw_savings", {
-      p_user: uidRef.current,
-      p_amount: input.amount,
-      p_note: input.note,
-      p_destination: input.destination,
-      p_category_id: input.category_id ?? null,
-      p_payment: input.payment_method ?? "Cash",
-      p_current_month: currentMonth,
-      p_spent_on: todayISO(),
-    });
-    if (error) {
-      pushToast(errMsg(error), "error");
-      return false;
-    }
-    await refreshAll();
-    pushToast(input.destination === "expense" ? "Logged from savings" : "Moved to this month's allowance");
-    return true;
-  };
-
-  const deleteSavingsTx: TrackerState["deleteSavingsTx"] = async (id) => {
-    const prev = savings;
-    setSavings((list) => list.filter((s) => s.id !== id));
-    const { error } = await getSupabase().from("savings_transactions").delete().eq("id", id);
-    if (error) {
-      setSavings(prev);
-      pushToast(errMsg(error), "error");
-      return false;
-    }
-    return true;
-  };
-
-  const addRecurring: TrackerState["addRecurring"] = async (input) => {
-    if (!uidRef.current) return false;
-    const { data, error } = await getSupabase()
-      .from("recurring_expenses")
-      .insert({ ...input, user_id: uidRef.current })
-      .select()
-      .single();
-    if (error) {
-      pushToast(errMsg(error), "error");
-      return false;
-    }
-    setRecurring((list) => [...list, data as RecurringExpense]);
-    pushToast("Recurring expense added");
-    return true;
-  };
-
-  const toggleRecurring: TrackerState["toggleRecurring"] = async (id, active) => {
-    const prev = recurring;
-    setRecurring((list) => list.map((r) => (r.id === id ? { ...r, active } : r)));
-    const { error } = await getSupabase().from("recurring_expenses").update({ active }).eq("id", id);
-    if (error) {
-      setRecurring(prev);
-      pushToast(errMsg(error), "error");
-      return false;
-    }
-    return true;
-  };
-
-  const deleteRecurring: TrackerState["deleteRecurring"] = async (id) => {
-    const prev = recurring;
-    setRecurring((list) => list.filter((r) => r.id !== id));
-    const { error } = await getSupabase().from("recurring_expenses").delete().eq("id", id);
-    if (error) {
-      setRecurring(prev);
-      pushToast(errMsg(error), "error");
-      return false;
-    }
-    pushToast("Recurring expense removed");
-    return true;
-  };
-
-  const addGoal: TrackerState["addGoal"] = async (name, target) => {
-    if (!uidRef.current) return false;
-    const { data, error } = await getSupabase()
-      .from("savings_goals")
-      .insert({ user_id: uidRef.current, name: name.trim(), target })
-      .select()
-      .single();
-    if (error) {
-      pushToast(errMsg(error), "error");
-      return false;
-    }
-    setGoals((list) => [...list, data as SavingsGoal]);
-    pushToast("Goal added 🎯");
-    return true;
-  };
-
-  const deleteGoal: TrackerState["deleteGoal"] = async (id) => {
-    const prev = goals;
-    setGoals((list) => list.filter((g) => g.id !== id));
-    const { error } = await getSupabase().from("savings_goals").delete().eq("id", id);
-    if (error) {
-      setGoals(prev);
-      pushToast(errMsg(error), "error");
-      return false;
-    }
-    return true;
-  };
-
   // Sync queued offline expenses when the connection comes back.
   useEffect(() => {
     const onOnline = () => void flushQueue();
@@ -632,32 +454,20 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     categories,
     allowances,
     expenses,
-    savings,
-    savingsBalance,
     refreshAll,
     toasts,
     pushToast,
     addExpense,
     updateExpense,
     deleteExpense,
-    setBaseAllowance,
+    setBaseAllowances,
     addAllowanceEntry,
     saveCategory,
     deleteCategory,
     reorderCategories,
-    addSavingsDeposit,
-    withdrawSavings,
-    deleteSavingsTx,
     activeProfile,
     switchProfile,
-    recurring,
-    goals,
     pendingCount,
-    addRecurring,
-    toggleRecurring,
-    deleteRecurring,
-    addGoal,
-    deleteGoal,
   };
 
   return <TrackerContext.Provider value={value}>{children}</TrackerContext.Provider>;

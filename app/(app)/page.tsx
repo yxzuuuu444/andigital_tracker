@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { AlertTriangle, ChevronLeft, ChevronRight, Lock, PiggyBank, Settings as SettingsIcon, Users } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Lock, Settings as SettingsIcon, Users } from "lucide-react";
 import { DuckMascot } from "@/components/DuckMascot";
 import { useSheets } from "@/components/AppShell";
 import { useTracker } from "@/lib/tracker-context";
@@ -13,7 +13,7 @@ import { otherProfile, profileLabel } from "@/lib/profiles";
 import type { Expense } from "@/lib/types";
 
 export default function HomePage() {
-  const { categories, allowances, expenses, savingsBalance, selectedMonth, setSelectedMonth, currentMonth, ready, activeProfile, switchProfile } = useTracker();
+  const { categories, allowances, expenses, selectedMonth, setSelectedMonth, currentMonth, ready, activeProfile, switchProfile } = useTracker();
   const { openExpense } = useSheets();
   const stats = computeMonthStats(categories, allowances, expenses);
   const isCurrent = selectedMonth === currentMonth;
@@ -121,15 +121,6 @@ export default function HomePage() {
               Spent {peso(stats.totalSpent)} of {peso(stats.totalAllowance)}
             </p>
           </div>
-          <Link
-            href="/savings"
-            aria-label={`Savings ${peso(savingsBalance)}, open savings`}
-            className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-white/20 px-3 text-sm font-bold ring-1 ring-white/30 backdrop-blur active:bg-white/30"
-          >
-            <PiggyBank size={16} />
-            <span className="tabular">{peso(savingsBalance)}</span>
-            <span className="text-xs font-medium text-violet-100">Saved</span>
-          </Link>
         </div>
 
         <div className="mt-5">
@@ -142,6 +133,20 @@ export default function HomePage() {
             />
           </div>
           <p className="mt-1.5 text-[11px] text-violet-100">{progressPct}% of allowance used</p>
+        </div>
+
+        {/* Per-wallet balances */}
+        <div className="mt-5 grid grid-cols-3 gap-2">
+          {stats.wallets.map((w) => (
+            <div key={w.wallet} className="rounded-2xl bg-white/15 px-2.5 py-2 ring-1 ring-white/20">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-100">{w.wallet}</p>
+              <p className={`tabular mt-0.5 text-base font-extrabold ${w.remaining < 0 ? "text-rose-200" : ""}`}>
+                {w.remaining < 0 ? "-" : ""}
+                {peso(Math.abs(w.remaining))}
+              </p>
+              <p className="tabular text-[10px] text-violet-100">of {peso(w.allowance)}</p>
+            </div>
+          ))}
         </div>
       </section>
 

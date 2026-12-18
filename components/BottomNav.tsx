@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { History, Home, PiggyBank, Plus, Settings } from "lucide-react";
+import { History, Home, Plus, Settings } from "lucide-react";
 import { motion } from "framer-motion";
 
 type Props = { pathname: string; onAdd: () => void };
@@ -12,7 +12,6 @@ const tabs = [
 ] as const;
 
 const tabsRight = [
-  { href: "/savings", label: "Savings", Icon: PiggyBank },
   { href: "/settings", label: "Settings", Icon: Settings },
 ] as const;
 

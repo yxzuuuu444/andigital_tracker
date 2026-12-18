@@ -1,5 +1,8 @@
-export const PAYMENT_METHODS = ["Cash", "GCash / E-Wallet", "Debit / Bank"] as const;
+export const PAYMENT_METHODS = ["Cash", "GCash", "Bank"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+/** A wallet is a payment method: each one has its own allowance. */
+export type Wallet = PaymentMethod;
 
 export type LimitMode = "soft_warn" | "hard_block";
 
@@ -27,43 +30,15 @@ export type Expense = {
   created_at: string;
 };
 
-export type AllowanceKind = "base" | "topup" | "adjustment" | "savings_transfer";
+export type AllowanceKind = "base" | "topup" | "adjustment";
 
 export type AllowanceEntry = {
   id: string;
   user_id: string;
   month: string; // YYYY-MM
+  wallet: Wallet;
   amount: number;
   kind: AllowanceKind;
   note: string | null;
   created_at: string;
-};
-
-export type SavingsTx = {
-  id: string;
-  user_id: string;
-  kind: "rollover" | "deposit" | "withdrawal";
-  amount: number;
-  note: string;
-  source_month: string | null;
-  created_at: string;
-};
-
-export type RecurringExpense = {
-  id: string;
-  user_id: string;
-  category_id: string;
-  amount: number;
-  payment_method: PaymentMethod;
-  note: string;
-  day_of_month: number;
-  active: boolean;
-  last_generated_month: string | null;
-};
-
-export type SavingsGoal = {
-  id: string;
-  user_id: string;
-  name: string;
-  target: number;
 };

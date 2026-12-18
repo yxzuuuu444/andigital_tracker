@@ -1,85 +1,27 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, BellOff, Moon, Repeat, ShieldCheck, Sun, Trash2, Upload } from "lucide-react";
-import { PickerField } from "@/components/PickerField";
+import { Bell, BellOff, Moon, ShieldCheck, Sun, Trash2, Upload } from "lucide-react";
 import { Fold } from "@/components/Fold";
 import { useTracker } from "@/lib/tracker-context";
 import { getSupabase } from "@/lib/supabase/client";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/types";
-import { cents, peso } from "@/lib/format";
+import { cents } from "@/lib/format";
 import { parseCsv } from "@/lib/csv";
 import { setPin, clearPin, hasPin, lock, checkPin } from "@/lib/pin";
 import { notificationsSupported, notificationsGranted, requestNotifications } from "@/lib/notify";
 import { profileLabel } from "@/lib/profiles";
-import { categoryIcon } from "@/lib/icons";
+
+/** Older exports and imports used these labels; map them to the current wallets. */
+const LEGACY_PAYMENT: Record<string, PaymentMethod> = {
+  "GCash / E-Wallet": "GCash",
+  "Debit / Bank": "Bank",
+};
 
 const card = "glass space-y-3 rounded-3xl p-4";
 const label = "text-xs font-semibold uppercase tracking-wide text-[#6B5F8A]";
 const input = "h-11 w-full rounded-xl border border-white/60 bg-white/50 px-3 text-sm outline-none focus:border-[#8B5CF6]";
 
-// ----------------------------------------------------------- recurring
-export function RecurringSection() {
-  const { recurring, categories, addRecurring, toggleRecurring, deleteRecurring } = useTracker();
-  const [amount, setAmount] = useState("");
-  const [categoryId, setCategoryId] = useState("");
-  const [payment, setPayment] = useState<PaymentMethod>("Cash");
-  const [note, setNote] = useState("");
-  const [day, setDay] = useState("1");
-
-  useEffect(() => {
-    if (!categoryId && categories[0]) setCategoryId(categories[0].id);
-  }, [categories, categoryId]);
-
-  const save = async () => {
-    const n = cents(Number(amount.replace(/,/g, "")));
-    const d = Math.min(28, Math.max(1, Number(day) || 1));
-    if (!(n > 0) || !categoryId) return;
-    const ok = await addRecurring({ category_id: categoryId, amount: n, payment_method: payment, note: note.trim(), day_of_month: d });
-    if (ok) {
-      setAmount("");
-      setNote("");
-    }
-  };
-
-  return (
-    <Fold title={<span className="flex items-center gap-2"><Repeat size={16} /> Recurring expenses</span>}>
-      <p className="text-xs text-[#6B5F8A]">Bills and subscriptions are logged automatically on their day each month. Days 1–28 only.</p>
-
-      {recurring.map((r) => {
-        const cat = categories.find((c) => c.id === r.category_id);
-        const Icon = categoryIcon(cat?.icon ?? "circle");
-        return (
-          <div key={r.id} className="flex items-center gap-3 rounded-2xl bg-white/40 p-3">
-            <Icon size={16} className="shrink-0 text-[#7C3AED]" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-[#2E1065]">{r.note || cat?.name || "Recurring"} · {peso(Number(r.amount))}</p>
-              <p className="text-[11px] text-[#6B5F8A]">Day {r.day_of_month} · {r.payment_method}</p>
-            </div>
-            <label className="flex min-h-[44px] items-center gap-1 text-[11px] text-[#6B5F8A]">
-              <input type="checkbox" checked={r.active} onChange={(e) => toggleRecurring(r.id, e.target.checked)} className="h-5 w-5 accent-[#8B5CF6]" />
-              On
-            </label>
-            <button type="button" aria-label="Delete recurring" onClick={() => deleteRecurring(r.id)} className="grid h-11 w-9 place-items-center text-rose-500">
-              <Trash2 size={16} />
-            </button>
-          </div>
-        );
-      })}
-
-      <div className="grid grid-cols-5 gap-2 border-t border-white/60 pt-3">
-        <input value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.,]/g, ""))} inputMode="decimal" placeholder="₱ amount" aria-label="Recurring amount" className={`${input} col-span-2`} />
-        <input type="number" min={1} max={28} value={day} onChange={(e) => setDay(e.target.value)} aria-label="Day of month" className={`${input} col-span-1`} />
-        <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Note (e.g. Netflix)" aria-label="Recurring note" className={`${input} col-span-2`} />
-        <div className="col-span-5 grid grid-cols-2 gap-2">
-          <PickerField title="Category" value={categoryId} onChange={setCategoryId} options={categories.map((c) => ({ value: c.id, label: c.name, Icon: categoryIcon(c.icon) }))} />
-          <PickerField title="Payment method" value={payment} onChange={setPayment} options={PAYMENT_METHODS.map((p) => ({ value: p, label: p }))} />
-        </div>
-        <button type="button" onClick={save} className="col-span-5 min-h-[44px] rounded-xl bg-[#8B5CF6] font-semibold text-white active:scale-[0.98]">Add recurring expense</button>
-      </div>
-    </Fold>
-  );
-}
 
 // ----------------------------------------------------------- PIN
 export function PinSection() {
@@ -221,7 +163,9 @@ export function ImportSection() {
           category_id: categoryId,
           amount,
           spent_on: date,
-          payment_method: (PAYMENT_METHODS as readonly string[]).includes(pm) ? pm : "Cash",
+          payment_method: (PAYMENT_METHODS as readonly string[]).includes(pm)
+            ? (pm as PaymentMethod)
+            : (LEGACY_PAYMENT[pm] ?? "Cash"),
           note: (noteI >= 0 ? r[noteI] : "")?.slice(0, 200) ?? "",
         });
       }
