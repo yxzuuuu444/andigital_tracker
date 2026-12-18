@@ -155,7 +155,7 @@ export default function HomePage() {
           </div>
           <p className="mt-1.5 text-[11px] text-violet-100">{progressPct}% of allowance used</p>
         </div>
-        <p className="mt-3 text-[11px] font-semibold text-violet-100">Tap to add allowance or a top-up</p>
+        <p className="mt-3 text-[11px] font-semibold text-violet-100">Tap to change this month's allowance</p>
 
         {/* Per-wallet balances */}
         <div className="mt-5 grid grid-cols-3 gap-2">

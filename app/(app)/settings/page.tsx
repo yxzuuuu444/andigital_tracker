@@ -1,56 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Download, Plus, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { useState } from "react";
+import { ArrowDown, ArrowUp, Download, Plus, Trash2, Users } from "lucide-react";
 import { PickerField } from "@/components/PickerField";
+import { AllowanceForm } from "@/components/AllowanceSheet";
 import { Fold } from "@/components/Fold";
 import { ImportSection } from "@/components/SettingsExtras";
 import { DuckMascot } from "@/components/DuckMascot";
 import { useTracker } from "@/lib/tracker-context";
 import { getSupabase } from "@/lib/supabase/client";
 import { CATEGORY_ICON_KEYS, categoryIcon } from "@/lib/icons";
-import { cents, monthLabel, peso } from "@/lib/format";
+import { cents, monthLabel } from "@/lib/format";
 import { otherProfile, profileLabel } from "@/lib/profiles";
-import { PAYMENT_METHODS, type AllowanceEntry, type AllowanceKind, type Category, type Wallet } from "@/lib/types";
+import type { Category } from "@/lib/types";
 
 export default function SettingsPage() {
-  const { user, activeProfile, switchProfile, selectedMonth, currentMonth, allowances, pushToast, setBaseAllowances, addAllowanceEntry } = useTracker();
-  const [walletText, setWalletText] = useState<Record<Wallet, string>>({ Cash: "", GCash: "", Bank: "" });
-  const [topText, setTopText] = useState("");
-  const [topNote, setTopNote] = useState("");
-  const [topKind, setTopKind] = useState<Exclude<AllowanceKind, "base">>("topup");
-  const [topWallet, setTopWallet] = useState<Wallet>("Cash");
-
-  // Fill the three wallet boxes from this month's saved starting amounts.
-  const baseKey = allowances
-    .filter((a) => a.kind === "base")
-    .map((a) => `${a.wallet}:${a.amount}`)
-    .join("|");
-  useEffect(() => {
-    const next: Record<Wallet, string> = { Cash: "", GCash: "", Bank: "" };
-    for (const a of allowances) if (a.kind === "base") next[a.wallet] = String(a.amount);
-    setWalletText(next);
-  }, [baseKey, selectedMonth]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const walletAmount = (w: Wallet) => cents(Number((walletText[w] || "0").replace(/,/g, "")));
-  const baseTotal = cents(PAYMENT_METHODS.reduce((s, w) => s + walletAmount(w), 0));
-  const hasBase = allowances.some((a) => a.kind === "base");
-
-  const saveBase = async () => {
-    const amounts = { Cash: walletAmount("Cash"), GCash: walletAmount("GCash"), Bank: walletAmount("Bank") };
-    if (Object.values(amounts).some((n) => !Number.isFinite(n) || n < 0)) return pushToast("Enter valid amounts", "error");
-    await setBaseAllowances(amounts);
-  };
-
-  const addTop = async () => {
-    const n = cents(Number(topText.replace(/,/g, "")));
-    if (!(n > 0)) return pushToast("Enter a positive amount", "error");
-    const ok = await addAllowanceEntry(topWallet, n, topKind, topNote.trim());
-    if (ok) {
-      setTopText("");
-      setTopNote("");
-    }
-  };
+  const { user, activeProfile, switchProfile, selectedMonth, currentMonth, allowances } = useTracker();
 
   const exportCsv = async () => {
     const sb = getSupabase();
@@ -87,88 +52,7 @@ export default function SettingsPage() {
 
       {/* Allowance */}
       <Fold title={<span className="flex items-center gap-2"><DuckMascot mood="idle" size={28} />Allowance · {monthLabel(selectedMonth)}</span>}>
-        <div className="space-y-3">
-          {PAYMENT_METHODS.map((w) => (
-            <label key={w} className="block">
-              <span className="text-xs font-semibold uppercase tracking-wide text-[#6B5F8A]">{w}</span>
-              <div className="mt-1 flex items-center gap-2 rounded-2xl border border-[#EDE9FE] bg-white/40 px-3 focus-within:border-[#8B5CF6]">
-                <span className="text-xl font-bold text-[#8B5CF6]">₱</span>
-                <input
-                  inputMode="decimal"
-                  value={walletText[w]}
-                  onChange={(e) => setWalletText((t) => ({ ...t, [w]: e.target.value.replace(/[^0-9.,]/g, "") }))}
-                  placeholder="0"
-                  aria-label={`${w} starting amount`}
-                  className="tabular h-12 w-full bg-transparent text-xl font-bold text-[#7C3AED] outline-none"
-                />
-              </div>
-            </label>
-          ))}
-        </div>
-        <p className="tabular text-sm text-[#6B5F8A]">
-          Total <span className="font-bold text-[#2E1065]">{peso(baseTotal)}</span>
-        </p>
-        <button type="button" onClick={saveBase} className="min-h-[48px] w-full rounded-2xl bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] font-semibold text-white active:scale-[0.98]">
-          {hasBase ? "Update allowance" : "Set allowance"}
-        </button>
-
-        <div className="border-t border-[#EDE9FE] pt-3">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#6B5F8A]">Mid-month top-up / adjustment</p>
-          <div className="grid grid-cols-5 gap-2">
-            <input
-              inputMode="decimal"
-              value={topText}
-              onChange={(e) => setTopText(e.target.value.replace(/[^0-9.,]/g, ""))}
-              placeholder="₱ amount"
-              aria-label="Top-up amount"
-              className="col-span-2 h-11 rounded-xl border border-[#EDE9FE] glass px-3 outline-none focus:border-[#8B5CF6]"
-            />
-            <div className="col-span-3">
-              <PickerField
-                title="Entry type"
-                value={topKind}
-                onChange={(v) => setTopKind(v)}
-                options={[
-                  { value: "topup", label: "Top-up (+)", Icon: Plus },
-                  { value: "adjustment", label: "Adjustment (±)", Icon: SlidersHorizontal },
-                ]}
-              />
-            </div>
-            <div className="col-span-5">
-              <PickerField
-                title="Wallet"
-                value={topWallet}
-                onChange={(v) => setTopWallet(v)}
-                options={PAYMENT_METHODS.map((p) => ({ value: p, label: p }))}
-              />
-            </div>
-            <input
-              value={topNote}
-              onChange={(e) => setTopNote(e.target.value)}
-              placeholder="Note (optional)"
-              aria-label="Top-up note"
-              maxLength={120}
-              className="col-span-5 h-11 rounded-xl border border-[#EDE9FE] glass px-3 outline-none focus:border-[#8B5CF6]"
-            />
-          </div>
-          <button type="button" onClick={addTop} className="mt-2 min-h-[44px] w-full rounded-2xl bg-[#DDD6FE] font-semibold text-[#5B21B6] active:scale-[0.98]">
-            Add to this month
-          </button>
-        </div>
-
-        {allowances.length > 0 && (
-          <ul className="space-y-1 border-t border-[#EDE9FE] pt-3 text-sm">
-            {allowances.map((a: AllowanceEntry) => (
-              <li key={a.id} className="flex items-center justify-between py-1">
-                <span className="text-[#6B5F8A]">
-                  <span className="font-semibold text-[#5B21B6]">{a.wallet}</span> · {labelFor(a.kind)}
-                  {a.note ? ` · ${a.note}` : ""}
-                </span>
-                <span className="tabular font-semibold text-[#2E1065]">{peso(Number(a.amount))}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <AllowanceForm />
       </Fold>
 
       {/* Categories */}
@@ -187,17 +71,6 @@ export default function SettingsPage() {
       </Fold>
     </div>
   );
-}
-
-function labelFor(kind: AllowanceKind) {
-  switch (kind) {
-    case "base":
-      return "Starting amount";
-    case "topup":
-      return "Top-up";
-    case "adjustment":
-      return "Adjustment";
-  }
 }
 
 function CategoriesSection() {

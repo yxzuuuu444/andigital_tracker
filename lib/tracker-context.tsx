@@ -14,13 +14,12 @@ import { getSupabase } from "@/lib/supabase/client";
 import {
   PAYMENT_METHODS,
   type AllowanceEntry,
-  type AllowanceKind,
   type Category,
   type Expense,
   type PaymentMethod,
   type Wallet,
 } from "@/lib/types";
-import { monthKey, monthRange } from "@/lib/format";
+import { cents, monthKey, monthRange } from "@/lib/format";
 import {
   PROFILE_IDS,
   getActiveProfile,
@@ -58,9 +57,8 @@ type TrackerState = {
   pendingCount: number;
   updateExpense: (id: string, patch: Partial<Expense>) => Promise<boolean>;
   deleteExpense: (id: string) => Promise<boolean>;
-  /** Sets the starting allowance for every wallet this month (missing wallets are left as they are). */
+  /** Sets each wallet's total allowance for the month. */
   setBaseAllowances: (amounts: Record<Wallet, number>) => Promise<boolean>;
-  addAllowanceEntry: (wallet: Wallet, amount: number, kind: Exclude<AllowanceKind, "base">, note: string) => Promise<boolean>;
   saveCategory: (input: Partial<Category> & { name: string }) => Promise<boolean>;
   deleteCategory: (id: string, reassignTo: string) => Promise<boolean>;
   reorderCategories: (orderedIds: string[]) => Promise<boolean>;
@@ -319,19 +317,30 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  const setBaseAllowances: TrackerState["setBaseAllowances"] = async (amounts) => {
+  /** Sets each wallet's total for the month. Top-ups already added to a wallet stay inside that total. */
+  const setBaseAllowances: TrackerState["setBaseAllowances"] = async (totals) => {
     if (!user) return false;
     const sb = getSupabase();
-    const writes = PAYMENT_METHODS.map((wallet) => {
-      const amount = amounts[wallet];
-      const existing = allowances.find((a) => a.kind === "base" && a.wallet === wallet);
-      if (existing) return sb.from("monthly_allowances").update({ amount }).eq("id", existing.id);
-      if (amount === 0) return null;
-      return sb
-        .from("monthly_allowances")
-        .insert({ user_id: user.id, month: selectedMonth, wallet, amount, kind: "base" });
-    }).filter((w): w is NonNullable<typeof w> => w !== null);
-
+    const plan = PAYMENT_METHODS.map((wallet) => {
+      const others = allowances
+        .filter((a) => a.wallet === wallet && a.kind !== "base")
+        .reduce((s, a) => s + Number(a.amount), 0);
+      return {
+        wallet,
+        amount: cents(totals[wallet] - others),
+        existing: allowances.find((a) => a.kind === "base" && a.wallet === wallet),
+      };
+    });
+    const short = plan.find((p) => p.amount < 0);
+    if (short) {
+      pushToast(`${short.wallet} is below what was already added to it`, "error");
+      return false;
+    }
+    const writes = plan.flatMap(({ wallet, amount, existing }) => {
+      if (existing) return [sb.from("monthly_allowances").update({ amount }).eq("id", existing.id)];
+      if (amount === 0) return [];
+      return [sb.from("monthly_allowances").insert({ user_id: user.id, month: selectedMonth, wallet, amount, kind: "base" })];
+    });
     const results = await Promise.all(writes);
     // Reload the month so the screen shows exactly what was saved.
     await loadMonthData(selectedMonth).catch(() => {});
@@ -343,23 +352,6 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     pushToast("Allowance saved 🦆");
     return true;
   };
-
-  const addAllowanceEntry: TrackerState["addAllowanceEntry"] = async (wallet, amount, kind, note) => {
-    if (!user) return false;
-    const { data, error } = await getSupabase()
-      .from("monthly_allowances")
-      .insert({ user_id: user.id, month: selectedMonth, wallet, amount, kind, note: note || null })
-      .select()
-      .single();
-    if (error) {
-      pushToast(errMsg(error), "error");
-      return false;
-    }
-    setAllowances((list) => [...list, data as AllowanceEntry]);
-    pushToast(`Added to ${wallet}`);
-    return true;
-  };
-
   const saveCategory: TrackerState["saveCategory"] = async (input) => {
     if (!user) return false;
     const sb = getSupabase();
@@ -459,7 +451,6 @@ export function TrackerProvider({ children }: { children: ReactNode }) {
     updateExpense,
     deleteExpense,
     setBaseAllowances,
-    addAllowanceEntry,
     saveCategory,
     deleteCategory,
     reorderCategories,
